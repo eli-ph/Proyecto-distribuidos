@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Inscribir Alumnos - {{ clase.nombre }}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style_laptop.css') }}">
+    <style>
+        .container { max-width: 900px; margin: 30px auto; padding: 20px; background: var(--bg-card, #1e1e2e); border-radius: 8px; color: #cdd6f4; }
+        .section-box { border: 1px solid #45475a; padding: 20px; border-radius: 6px; margin-bottom: 25px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { padding: 8px 12px; border: 1px solid #45475a; text-align: left; }
+        input[type="text"] { width: 95%; padding: 6px 10px; border-radius: 4px; border: 1px solid #45475a; background: #313244; color: #cdd6f4; }
+        .btn { padding: 8px 16px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; }
+        .btn-primary { background: #89b4fa; color: #11111b; }
+        .btn-success { background: #a6e3a1; color: #11111b; }
+        .btn-danger { background: #f38ba8; color: #11111b; }
+        .btn-secondary { background: #6c7086; color: #cdd6f4; text-decoration: none; display: inline-block; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h2>Inscribir Alumnos: <span style="color: #89b4fa;">{{ clase.nombre }}</span></h2>
+        <a href="/lista-general?clase={{ clase.id_clase }}" class="btn btn-secondary">← Volver a Lista General</a>
+
+        <hr style="border: none; border-top: 1px solid #45475a; margin: 20px 0;">
+
+        <!-- Opción 1: Carga Masiva por CSV / Excel -->
+        <div class="section-box">
+            <h3>Opción 1: Cargar desde Archivo (CSV o Excel)</h3>
+            <p style="font-size: 0.9em; color: #a6adc8;">El archivo debe contener al menos dos columnas: <b>Número de Cuenta</b> y <b>Nombre del Alumno</b>.</p>
+            <input type="file" id="archivoInput" accept=".csv, .xlsx, .xls">
+            <button class="btn btn-primary" onclick="subirArchivo()">Subir y Procesar Archivo</button>
+        </div>
+
+        <!-- Opción 2: Captura Manual en Tabla -->
+        <div class="section-box">
+            <h3>Opción 2: Captura Manual Individual / Múltiple</h3>
+            <table id="tablaAlumnos">
+                <thead>
+                    <tr>
+                        <th style="width: 35%;">Número de Cuenta</th>
+                        <th style="width: 55%;">Nombre Completo</th>
+                        <th style="width: 10%;">Acción</th>
+                    </tr>
+                </thead>
+                <tbody id="tbodyAlumnos">
+                    <tr>
+                        <td><input type="text" class="input-cuenta" placeholder="Ej. 318000000"></td>
+                        <td><input type="text" class="input-nombre" placeholder="Ej. Juan Pérez García"></td>
+                        <td><button class="btn btn-danger" onclick="eliminarFila(this)">X</button></td>
+                    </tr>
+                </tbody>
+            </table>
+            <div style="margin-top: 12px; display: flex; justify-content: space-between;">
+                <button class="btn btn-primary" onclick="agregarFila()">+ Agregar Fila</button>
+                <button class="btn btn-success" onclick="guardarCapturaManual()">Guardar Alumnos</button>
+            </div>
+        </div>
+
+        <div id="mensajeFeedback" style="font-weight: bold; margin-top: 15px;"></div>
+    </div>
+
+    <script>
+        const idClase = {{ clase.id_clase }};
+
+        function agregarFila() {
+            const tbody = document.getElementById('tbodyAlumnos');
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td><input type="text" class="input-cuenta" placeholder="Ej. 318000000"></td>
+                <td><input type="text" class="input-nombre" placeholder="Ej. Juan Pérez García"></td>
+                <td><button class="btn btn-danger" onclick="eliminarFila(this)">X</button></td>
+            `;
+            tbody.appendChild(tr);
+        }
+
+        function eliminarFila(btn) {
+            const tbody = document.getElementById('tbodyAlumnos');
+            if (tbody.rows.length > 1) {
+                btn.closest('tr').remove();
+            }
+        }
+
+        async function guardarCapturaManual() {
+            const filas = document.querySelectorAll('#tbodyAlumnos tr');
+            const alumnos = [];
+
+            filas.forEach(row => {
+                const cuenta = row.querySelector('.input-cuenta').value.trim();
+                const nombre = row.querySelector('.input-nombre').value.trim();
+                if (cuenta && nombre) {
+                    alumnos.push({ numero_de_cuenta: cuenta, nombre: nombre });
+                }
+            });
+
+            if (alumnos.length === 0) {
+                mostrarMensaje('Completa al menos una fila con número de cuenta y nombre.', '#f38ba8');
+                return;
+            }
+
+            try {
+                const res = await fetch(`/api/clases/${idClase}/inscripcion-manual`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ alumnos: alumnos })
+                });
+                const data = await res.json();
+
+                mostrarMensaje(data.mensaje, data.status === 'ok' ? '#a6e3a1' : '#f38ba8');
+                if (data.status === 'ok') {
+                    // Limpiar tabla
+                    document.getElementById('tbodyAlumnos').innerHTML = `
+                        <tr>
+                            <td><input type="text" class="input-cuenta" placeholder="Ej. 318000000"></td>
+                            <td><input type="text" class="input-nombre" placeholder="Ej. Juan Pérez García"></td>
+                            <td><button class="btn btn-danger" onclick="eliminarFila(this)">X</button></td>
+                        </tr>
+                    `;
+                }
+            } catch (err) {
+                mostrarMensaje('Error al conectar con el servidor.', '#f38ba8');
+            }
+        }
+
+        async function subirArchivo() {
+            const fileInput = document.getElementById('archivoInput');
+            if (fileInput.files.length === 0) {
+                mostrarMensaje('Selecciona un archivo CSV o Excel primero.', '#f38ba8');
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append('archivo', fileInput.files[0]);
+
+            try {
+                const res = await fetch(`/api/clases/${idClase}/cargar-csv`, {
+                    method: 'POST',
+                    body: formData
+                });
+                const data = await res.json();
+
+                mostrarMensaje(data.mensaje, data.status === 'ok' ? '#a6e3a1' : '#f38ba8');
+                if (data.status === 'ok') {
+                    fileInput.value = '';
+                }
+            } catch (err) {
+                mostrarMensaje('Error al subir el archivo.', '#f38ba8');
+            }
+        }
+
+        function mostrarMensaje(txt, color) {
+            const div = document.getElementById('mensajeFeedback');
+            div.innerText = txt;
+            div.style.color = color;
+        }
+    </script>
+</body>
+</html>

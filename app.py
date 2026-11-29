@@ -3,6 +3,8 @@ from flask_socketio import SocketIO
 from datetime import datetime
 import database
 import sqlite3
+import io
+import pandas as pd
 
 app = Flask(__name__)
 socketio = SocketIO(app, cors_allowed_origins="*")
@@ -186,6 +188,7 @@ def modificar_tolerancia():
 def registrar_asistencia():
     data = request.get_json(silent=True) or {}
     cuenta = data.get('numero_de_cuenta', '').strip()
+    uuid_dispositivo = data.get('uuid', '').strip() or None  # Recepción del UUID desde el cliente
 
     if not cuenta:
         return jsonify({
@@ -199,6 +202,19 @@ def registrar_asistencia():
             'status': 'error', 'mensaje': 'Número de cuenta no registrado o alumno inactivo.'
         }), 404
 
+    # 1.5 Validar / Vincular Dispositivo por UUID
+    id_dispositivo = None
+    if uuid_dispositivo:
+        res_dispositivo = database.obtener_o_vincular_dispositivo(alumno['id_alumno'], uuid_dispositivo)
+        
+        if res_dispositivo is False:
+            return jsonify({
+                'status': 'error', 
+                'mensaje': 'Este dispositivo ya está vinculado a otra cuenta de alumno.'
+            }), 403
+        
+        id_dispositivo = res_dispositivo
+
     # 2. Obtener la sesión activa
     sesion = obtener_sesion_vigente()
     if not sesion:
@@ -206,7 +222,7 @@ def registrar_asistencia():
             'status': 'error', 'mensaje': 'No hay una sesión activa.'
         }), 409
 
-    # Rechazar si la sesión activa quedó abierta de otro día (el profesor olvidó finalizarla)
+    # Rechazar si la sesión activa quedó abierta de otro día
     if sesion['fecha'] != datetime.now().strftime("%Y-%m-%d"):
         return jsonify({
             'status': 'error', 'mensaje': 'La sesión activa es de otro día. El profesor debe finalizarla.'
@@ -224,7 +240,6 @@ def registrar_asistencia():
     # 4. Validaciones de horario
     ahora = datetime.now()
 
-    # Validar hora de inicio (si la sesión la define)
     if sesion.get('hora_inicio'):
         inicio = datetime.fromisoformat(f"{sesion['fecha']} {sesion['hora_inicio']}")
         if ahora < inicio:
@@ -232,7 +247,6 @@ def registrar_asistencia():
                 'status': 'error', 'mensaje': 'La sesión todavía no ha comenzado.'
             }), 409
 
-    # Validar hora de fin SOLO si la sesión tiene hora de fin programada
     if sesion.get('hora_fin'):
         fin = datetime.fromisoformat(f"{sesion['fecha']} {sesion['hora_fin']}")
         if ahora >= fin:
@@ -251,16 +265,11 @@ def registrar_asistencia():
             estado = 'retardo'
 
     hora_registro = ahora.strftime("%Y-%m-%d %H:%M:%S")
-    id_dispositivo = None  # Pendiente de implementar identificador por UUID
 
     # 6. Guardar registro en la base de datos
     try:
         resultado = database.registrar_asistencia(
-            sesion['id_sesion'],
-            inscripcion['id_inscripcion'],
-            id_dispositivo,
-            hora_registro,
-            estado
+            sesion['id_sesion'], inscripcion['id_inscripcion'], id_dispositivo, hora_registro, estado
         )
     except sqlite3.Error:
         app.logger.exception("Error al registrar asistencia.")
@@ -404,6 +413,84 @@ def api_iniciar_sesion_tiempo_real():
     socketio.emit('sesion_iniciada', sesion)
 
     return jsonify({'status': 'ok', 'sesion': sesion}), 200
+
+
+# Vista e Inscripción de Alumnos
+@app.route('/clases/<int:id_clase>/agregar-alumnos')
+def vista_agregar_alumnos(id_clase):
+    clase = database.obtener_clase(id_clase)
+    if not clase:
+        return "Clase no encontrada", 404
+    return render_template('agregar_alumnos.html', clase=clase)
+
+@app.route('/api/clases/<int:id_clase>/inscripcion-manual', methods=['POST'])
+def api_inscripcion_manual(id_clase):
+    data = request.get_json(silent=True) or {}
+    alumnos = data.get('alumnos', [])
+
+    if not alumnos:
+        return jsonify({'status': 'error', 'mensaje': 'No se enviaron alumnos para registrar.'}), 400
+
+    resumen = database.procesar_inscripcion(id_clase, alumnos)
+    return jsonify({
+        'status': 'ok',
+        'mensaje': f"Proceso completado. Alumnos nuevos creados: {resumen['creados']}. Inscripciones realizadas: {resumen['inscritos']}."
+    }), 200
+
+@app.route('/api/clases/<int:id_clase>/cargar-csv', methods=['POST'])
+def api_cargar_csv_alumnos(id_clase):
+    if 'archivo' not in request.files:
+        return jsonify({'status': 'error', 'mensaje': 'No se adjuntó ningún archivo.'}), 400
+
+    file = request.files['archivo']
+    if file.filename == '':
+        return jsonify({'status': 'error', 'mensaje': 'Archivo no seleccionado.'}), 400
+
+    try:
+        filename = file.filename.lower()
+        if filename.endswith('.csv'):
+            try:
+                df = pd.read_csv(file)
+            except UnicodeDecodeError:
+                file.seek(0)
+                df = pd.read_csv(file, encoding='latin-1')
+        elif filename.endswith(('.xlsx', '.xls')):
+            df = pd.read_excel(file)
+        else:
+            return jsonify({'status': 'error', 'mensaje': 'Formato no soportado. Debe ser CSV o Excel.'}), 400
+
+        # Normalizar encabezados
+        df.columns = [str(c).strip().lower() for c in df.columns]
+
+        # Detectar columnas de cuenta y nombre
+        col_cuenta = next((c for c in df.columns if any(p in c for p in ['cuenta', 'numero', 'id', 'matrícula', 'matricula'])), None)
+        col_nombre = next((c for c in df.columns if any(p in c for p in ['nombre', 'alumno', 'estudiante'])), None)
+
+        if not col_cuenta or not col_nombre:
+            return jsonify({
+                'status': 'error',
+                'mensaje': f"No se identificaron las columnas requeridas. Encabezados detectados: {list(df.columns)}. Incluye 'cuenta' y 'nombre'."
+            }), 400
+
+        # Limpiar y armar la lista
+        df = df[[col_cuenta, col_nombre]].dropna()
+        lista_alumnos = [
+            {
+                'numero_de_cuenta': str(row[col_cuenta]).split('.')[0].strip(),
+                'nombre': str(row[col_nombre]).strip()
+            }
+            for _, row in df.iterrows()
+        ]
+
+        resumen = database.procesar_inscripcion(id_clase, lista_alumnos)
+        return jsonify({
+            'status': 'ok',
+            'mensaje': f"Archivo procesado exitosamente ({len(lista_alumnos)} registros). Alumnos creados: {resumen['creados']}, inscripciones activadas: {resumen['inscritos']}."
+        }), 200
+
+    except Exception as e:
+        app.logger.exception("Error al procesar archivo de alumnos.")
+        return jsonify({'status': 'error', 'mensaje': f"Error al procesar archivo: {str(e)}"}), 500
 
 # -------------------
 # Proceso

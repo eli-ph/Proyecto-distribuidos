@@ -22,6 +22,25 @@
     </div>
 
     <script>
+        // Obtener o generar persistentemente el UUID en el navegador del alumno
+        function obtenerOAsignarUUID() {
+            let uuid = localStorage.getItem('dispositivo_uuid');
+            if (!uuid) {
+                if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+                    uuid = crypto.randomUUID();
+                } else {
+                    // Fallback para HTTP no seguro en dispositivos móviles
+                    uuid = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+                        const r = Math.random() * 16 | 0;
+                        const v = c === 'x' ? r : (r & 0x3 | 0x8);
+                        return v.toString(16);
+                    });
+                }
+                localStorage.setItem('dispositivo_uuid', uuid);
+            }
+            return uuid;
+        }
+
         // Al escribir de nuevo, se borran los mensajes de la consulta anterior.
         document.getElementById('numCuenta').addEventListener('input', function () {
             document.getElementById('respuesta').innerText = '';
@@ -42,7 +61,10 @@
                 const res = await fetch('/api/asistencia', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ numero_de_cuenta: cuenta })
+                    body: JSON.stringify({
+                        numero_de_cuenta: cuenta,
+                        uuid: obtenerOAsignarUUID() // <-- Envío automático del UUID
+                    })
                 });
 
                 const data = await res.json();

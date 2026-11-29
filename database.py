@@ -242,19 +242,19 @@ def registrar_asistencia(id_sesion, id_inscripcion, id_dispositivo, fecha_hora, 
     """Actualiza el registro de asistencia de un alumno."""
 
     with conectar() as conn:
-
-        # Comprobar que la inscripción pertenecea la clase de la sesión.
+        # Comprobar que la inscripción pertenece a la clase de la sesión y está pendiente
         cursor = conn.execute("""
-            SELECT r.id_registro FROM registros AS r JOIN sesiones AS s ON r.id_sesion = s.id_sesion JOIN inscripciones AS i ON r.id_inscripcion = i.id_inscripcion WHERE r.id_sesion = ? AND r.id_inscripcion = ? AND i.id_clase = s.id_clase AND i.activo = 1 AND r.estado = 'pendiente'""", (id_sesion, id_inscripcion)
-        )
+            SELECT r.id_registro FROM registros AS r JOIN sesiones AS s ON r.id_sesion = s.id_sesion JOIN inscripciones AS i ON r.id_inscripcion = i.id_inscripcion WHERE r.id_sesion = ? AND r.id_inscripcion = ? AND i.id_clase = s.id_clase AND i.activo = 1 AND r.estado = 'pendiente'
+        """, (id_sesion, id_inscripcion))
 
         registro = cursor.fetchone()
 
         if not registro:
             return False
 
-        cursor = conn.execute("""UPDATE registros SET id_dispositivo = ?, fecha_hora = ?, estado = ? WHERE id_registro = ? """, (id_dispositivo,fecha_hora, estado.lower(), registro["id_registro"])
-        )
+        cursor = conn.execute("""
+            UPDATE registros SET id_dispositivo = ?, fecha_hora = ?, estado = ? WHERE id_registro = ?
+        """, (id_dispositivo, fecha_hora, estado.lower(), registro["id_registro"]))
 
         return cursor.rowcount > 0
 
@@ -572,3 +572,89 @@ def cerrar_sesion_vencida():
         """, (sesion["id_sesion"],))
 
         return sesion["id_sesion"]
+
+### Validacion de UUID
+def obtener_o_vincular_dispositivo(id_alumno, uuid_dispositivo):
+    """
+    Caso 1. Si existe UUID y pertenece al mismo id_alumno, regresa id_dispositivo
+    Caso 2. Si existe UUID y no mertenece al mismo id_alumno, regresa None
+    Caso 3. Si no existe UUID, se registra a nombre de id_alumno y regresa id_dispositivo
+    """
+    if not uuid_dispositivo:
+        return None
+
+    uuid_clean = uuid_dispositivo.strip()
+
+    with conectar() as conn:
+        # 1. Buscar si el UUID ya está registrado
+        disp = conn.execute("""
+            SELECT id_dispositivo, id_alumno, activo FROM dispositivos WHERE uuid = ?
+        """, (uuid_clean,)).fetchone()
+
+        if disp:
+            # Si el dispositivo pertenece a otro alumno, denegar
+            if disp["id_alumno"] != id_alumno:
+                return False  # UUID vinculado a otra cuenta
+            return disp["id_dispositivo"]
+
+        # Si no existe, registrar el nuevo dispositivo (DENTRO DEL MISMO WITH)
+        cursor = conn.execute("""
+            INSERT INTO dispositivos (id_alumno, uuid) VALUES (?, ?)
+        """, (id_alumno, uuid_clean))
+
+        return cursor.lastrowid
+
+### Cargar alumnos
+
+def procesar_inscripcion(id_clase, lista_alumnos):
+    """
+    Recibe una lista de diccionarios con ('numero_de_cuenta', 'nombre').
+    1. Busca si el alumno existe por número de cuenta.
+    2. Si no existe, lo crea.
+    3. Inscribe al alumno en la clase especificada (id_clase).
+    
+    Devuelve un diccionario con el conteo de creados e inscritos.
+    """
+    creados = 0
+    inscritos = 0
+
+    with conectar() as conn:
+        for item in lista_alumnos:
+            cuenta = str(item.get('numero_de_cuenta', '')).strip()
+            nombre = str(item.get('nombre', '')).strip()
+
+            if not cuenta or not nombre:
+                continue
+
+            # Buscar o crear alumno
+            alumno = conn.execute("""
+                SELECT id_alumno FROM alumnos WHERE numero_de_cuenta = ?
+            """, (cuenta,)).fetchone()
+
+            if alumno:
+                id_alumno = alumno["id_alumno"]
+            else:
+                cursor = conn.execute("""
+                    INSERT INTO alumnos (numero_de_cuenta, nombre) VALUES (?, ?)
+                """, (cuenta, nombre))
+                id_alumno = cursor.lastrowid
+                creados += 1
+
+            # Inscribir en la clase (reactiva si existía inactiva, o crea nueva)
+            inscripcion = conn.execute("""
+                SELECT id_inscripcion, activo FROM inscripciones WHERE id_alumno = ? AND id_clase = ?
+            """, (id_alumno, id_clase)).fetchone()
+
+            if inscripcion:
+                if not inscripcion["activo"]:
+                    conn.execute("""
+                        UPDATE inscripciones SET activo = 1 WHERE id_inscripcion = ?
+                    """, (inscripcion["id_inscripcion"],))
+                    inscritos += 1
+            else:
+                conn.execute("""
+                    INSERT INTO inscripciones (id_alumno, id_clase) VALUES (?, ?)
+                """, (id_alumno, id_clase))
+                inscritos += 1
+
+    return {"creados": creados, "inscritos": inscritos}

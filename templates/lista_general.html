@@ -95,6 +95,21 @@
             background: rgba(148, 163, 184, 0.15);
             color: #cbd5e1;
         }
+        
+        .btn-agregar {
+            background-color: #10b981;
+            color: #ffffff;
+            font-weight: bold;
+            padding: 10px 18px;
+            border-radius: 6px;
+            text-decoration: none;
+            display: inline-block;
+            transition: background-color 0.2s;
+        }
+
+        .btn-agregar:hover {
+            background-color: #059669;
+        }
     </style>
 </head>
 <body>
@@ -127,7 +142,7 @@
             </form>
             {% endif %}
 
-            <!--  Seleccionar entre historial por sesión y lista por alumno -->
+            <!-- Seleccionar entre historial por sesión y lista por alumno -->
             <div class="tabs-vista">
                 <button type="button" id="tab-sesiones" class="tab-btn activa" onclick="cambiarVista('sesiones')">
                     Registros por clase (sesiones)
@@ -216,6 +231,15 @@
                     {% endfor %}
                 </tbody>
             </table>
+
+            <!-- BOTÓN AL FINAL DE LA LISTA DE ALUMNOS -->
+            {% if clase %}
+            <div style="margin-top: 20px; display: flex; justify-content: flex-end;">
+                <a href="/clases/{{ clase.id_clase }}/agregar-alumnos" class="btn-agregar">
+                    + AGREGAR ALUMNOS A ESTA CLASE
+                </a>
+            </div>
+            {% endif %}
         </div>
     </div>
 
