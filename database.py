@@ -141,27 +141,6 @@ def init_db():
 # Alumnos
 # --------------------
 
-def crear_alumno(numero_de_cuenta, nombre): 
-    '''Permite registrar a un alumno nuevo.'''
-    with conectar() as conn:
-        cursor = conn.execute("""
-            INSERT INTO alumnos (numero_de_cuenta, nombre) VALUES (?, ?)""", (numero_de_cuenta.strip(), nombre.strip())
-        )
-        return cursor.lastrowid
-
-def obtener_alumnos(solo_activos=False):
-    '''Obetener una lista de alumnos registrados'''
-    consulta = """SELECT id_alumno, numero_de_cuenta, nombre, activo From alumnos"""
-
-    if solo_activos:
-        consulta += " Where activo = 1"
-
-    consulta += " ORDER BY numero_de_cuenta"
-
-    with conectar() as conn:
-        filas = conn.execute(consulta).fetchall()
-        return [dict(fila) for fila in filas]
-
 def buscar_alumno_por_cuenta(cuenta):
     with conectar() as conn:
         fila = conn.execute("""
@@ -170,21 +149,6 @@ def buscar_alumno_por_cuenta(cuenta):
 
         return dict(fila) if fila else None
 
-def buscar_alumno_por_id(id_alumno):
-    with conectar() as conn:
-        fila = conn.execute("""
-            SELECT id_alumno, numero_de_cuenta, nombre, activo FROM alumnos WHERE id_alumno = ?""", (id_alumno,)
-        ).fetchone()
-
-        return dict(fila) if fila else None
-
-def actualizar_alumno(id_alumno, numero_de_cuenta, nombre):
-    with conectar() as conn:
-        cursor = conn.execute("""
-            UPDATE alumnos SET numero_de_cuenta = ?, nombre = ? where id_alumno = ?""", (numero_de_cuenta.strip(), nombre.strip(), id_alumno)
-        )
-
-        return cursor.rowcount > 0
 
 def cambiar_estado_alumno(id_alumno, activo): # Maneja alta (1) y baja (0) 
     """Activa (1) o da de baja (0) a un alumno en el sistema."""
@@ -242,77 +206,12 @@ def obtener_clase(id_clase):
 
         return dict(fila) if fila else None
 
-def actualizar_clase(id_clase, nombre, descripcion=None):
-    with conectar() as conn:
-        cursor = conn.execute("""
-            UPDATE clases SET nombre = ?, descripcion = ? WHERE id_clase = ?""", (nombre.strip(), descripcion, id_clase)
-        )
 
-        return cursor.rowcount > 0
-
-def cambiar_estado_clase(id_clase, activo):
-    with conectar() as conn:
-        cursor = conn.execute("""
-            UPDATE clases SET activo = ? WHERE id_clase = ?""", (int(activo), id_clase)
-        )
-
-        return cursor.rowcount > 0
 
 # --------------------
 # Inscripciones
 # --------------------
 
-def inscribir_alumno(id_alumno, id_clase):
-    """
-    Inscribe un alumno en una clase.
-
-    Si ya existe una inscripción inactiva, la reactiva.
-    Si ya está activa, no genera otra inscripción.
-    """
-
-    with conectar() as conn:
-
-        inscripcion = conn.execute("""
-            SELECT id_inscripcion, activo FROM inscripciones WHERE id_alumno = ? AND id_clase = ?""", (id_alumno, id_clase)
-        ).fetchone()
-
-        if inscripcion:
-            if not inscripcion["activo"]:
-                conn.execute("""
-                    UPDATE inscripciones SET activo = 1 WHERE id_inscripcion = ?""", (inscripcion["id_inscripcion"],)
-                )
-
-            return inscripcion["id_inscripcion"]
-
-        cursor = conn.execute("""
-            INSERT INTO inscripciones (id_alumno, id_clase) VALUES (?, ?)""", (id_alumno, id_clase)
-        )
-
-        return cursor.lastrowid
-
-def obtener_inscripciones(id_clase=None, solo_activas=False):
-    """
-    Obtiene las inscripciones.
-
-    Puede filtrarse por clase y por estado.
-    """
-
-    consulta = """SELECT i.id_inscripcion, i.id_alumno, i.id_clase, i.fecha_inscripcion, i.activo AS inscripcion_activa, a.numero_de_cuenta, a.nombre, a.activo AS alumno_activo, c.nombre AS clase FROM inscripciones AS i JOIN alumnos AS a ON i.id_alumno = a.id_alumno JOIN clases AS c ON i.id_clase = c.id_clase WHERE 1 = 1"""
-
-    parametros = []
-
-    if id_clase is not None:
-        consulta += " AND i.id_clase = ?"
-        parametros.append(id_clase)
-
-    if solo_activas:
-        consulta += " AND i.activo = 1 AND a.activo = 1"
-
-    consulta += " ORDER BY a.numero_de_cuenta"
-
-    with conectar() as conn:
-        filas = conn.execute(consulta, parametros).fetchall()
-        return [dict(fila) for fila in filas]
 
 def cambiar_estado_inscripcion(id_inscripcion, activo): #  Maneja alta (1) y baja (0) de inscripción 
     """Activa (1) o da de baja (0) una inscripción en una clase."""
@@ -487,15 +386,7 @@ def obtener_historial_sesiones_clase(id_clase):
 
         return [dict(f) for f in filas]
 
-def contar_sesiones_finalizadas(id_clase):
-    """Número de sesiones ya finalizadas de una clase."""
 
-    with conectar() as conn:
-        fila = conn.execute("""
-            SELECT COUNT(*) AS total FROM sesiones WHERE id_clase = ? AND estado = 'finalizada'""", (id_clase,)
-        ).fetchone()
-
-        return fila["total"]
 
 def contar_sesiones_finalizadas_y_programadas(id_clase):
     """Total de sesiones finalizadas y programadas de una clase."""
