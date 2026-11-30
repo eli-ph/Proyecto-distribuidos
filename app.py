@@ -376,6 +376,21 @@ def api_obtener_clases():
     clases = database.obtener_clases_activas()
     return jsonify(clases), 200
 
+#Los cambios  son para crear clases en el dashboar e iniciar sesión 
+
+@app.route('/api/clases', methods=['POST'])
+def api_crear_clase():
+    data = request.get_json(silent=True) or {}
+    nombre = str(data.get('nombre') or '').strip()
+
+    if not nombre:
+        return jsonify({'status': 'error', 'mensaje': 'Escribe el nombre de la clase.'}), 400
+
+    database.crear_clase(nombre)
+
+    return jsonify({'status': 'ok', 'mensaje': f'Clase "{nombre}" creada.'}), 201
+
+#Otra cosa mariposa
 @app.route('/api/sesion/iniciar-tiempo-real', methods=['POST'])
 def api_iniciar_sesion_tiempo_real():
     data = request.get_json(silent=True) or {}

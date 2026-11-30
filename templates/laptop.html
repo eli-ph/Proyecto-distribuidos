@@ -261,8 +261,36 @@
             </div>
 
         </div>
+    
+
+        <!-- CREAR CLASE -->
+
+        <div class="bloque-control">
+
+            <h3>Crear clase</h3>
+
+            <label for="nombre-clase">
+                Nombre
+            </label>
+
+            <input
+                type="text"
+                id="nombre-clase"
+            >
+
+            <div class="acciones">
+                <button
+                    class="btn-configurar"
+                    onclick="crearClase()"
+                >
+                    Crear clase
+                </button>
+            </div>
+
+        </div>
 
     </div>
+
 
 
     <!-- INFORMACIÓN DE LA SESIÓN -->
@@ -534,7 +562,37 @@
             console.error("Error al cargar las materias:", err);
         }
     }
+        // Crear una clase nueva
+    async function crearClase() {
 
+        const nombre = document.getElementById('nombre-clase').value.trim();
+
+        if (!nombre) {
+            mostrarMensaje('Escribe el nombre de la clase.', true);
+            return;
+        }
+
+        try {
+
+            const datos = await solicitar('/api/clases', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ nombre: nombre })
+            });
+
+            document.getElementById('nombre-clase').value = '';
+
+            await cargarMateriasSelect();
+
+            mostrarMensaje(datos.mensaje);
+
+        } catch (error) {
+
+            mostrarMensaje(error.message, true);
+
+        }
+
+    }
     // Enviar la petición de inicio al hacer clic en el botón
     async function iniciarSesionTiempoReal() {
         const idClase = document.getElementById('select-materia').value;

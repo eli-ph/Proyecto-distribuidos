@@ -21,6 +21,13 @@ def conectar():
     finally:
       conn.close() # Cierra la DB
 
+# Estructura de la base de datos; se usa para crearla si no existe
+ESQUEMA = """
+CREATE TABLE alumnos (
+    ...
+CREATE UNIQUE INDEX idx_dispositivos_uuid ON dispositivos(uuid);
+"""
+
 def init_db():
 
     tablas_requeridas = { 
