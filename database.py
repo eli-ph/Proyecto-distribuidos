@@ -24,11 +24,102 @@ def conectar():
 # Estructura de la base de datos; se usa para crearla si no existe
 ESQUEMA = """
 CREATE TABLE alumnos (
-    ...
+    id_alumno INTEGER PRIMARY KEY AUTOINCREMENT,
+    numero_de_cuenta TEXT NOT NULL UNIQUE,
+    nombre TEXT NOT NULL,
+    activo INTEGER NOT NULL DEFAULT 1
+        CHECK (activo IN (0, 1))
+);
+
+CREATE TABLE clases (
+    id_clase INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre TEXT NOT NULL,
+    descripcion TEXT,
+    activo INTEGER NOT NULL DEFAULT 1
+        CHECK (activo IN (0, 1))
+);
+
+CREATE TABLE inscripciones (
+    id_inscripcion INTEGER PRIMARY KEY AUTOINCREMENT,
+    id_alumno INTEGER NOT NULL,
+    id_clase INTEGER NOT NULL,
+    fecha_inscripcion TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    activo INTEGER NOT NULL DEFAULT 1
+        CHECK (activo IN (0, 1)),
+
+    FOREIGN KEY (id_alumno)
+        REFERENCES alumnos(id_alumno),
+
+    FOREIGN KEY (id_clase)
+        REFERENCES clases(id_clase),
+
+    UNIQUE (id_alumno, id_clase)
+);
+
+CREATE TABLE sesiones (
+    id_sesion INTEGER PRIMARY KEY AUTOINCREMENT,
+    id_clase INTEGER NOT NULL,
+    fecha TEXT NOT NULL,
+    hora_inicio TEXT,
+    hora_fin TEXT,
+    estado TEXT NOT NULL DEFAULT 'programada'
+        CHECK (estado IN (
+            'programada',
+            'activa',
+            'finalizada',
+            'cancelada'
+        )),
+
+    FOREIGN KEY (id_clase)
+        REFERENCES clases(id_clase)
+);
+
+CREATE TABLE dispositivos (
+    id_dispositivo INTEGER PRIMARY KEY AUTOINCREMENT,
+    id_alumno INTEGER NOT NULL,
+    uuid TEXT NOT NULL,
+    fecha_registro TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    activo INTEGER NOT NULL DEFAULT 1
+        CHECK (activo IN (0, 1)),
+
+    FOREIGN KEY (id_alumno)
+        REFERENCES alumnos(id_alumno)
+);
+
+CREATE TABLE registros (
+    id_registro INTEGER PRIMARY KEY AUTOINCREMENT,
+    id_sesion INTEGER NOT NULL,
+    id_inscripcion INTEGER NOT NULL,
+    id_dispositivo INTEGER,
+    fecha_hora TEXT,
+    estado TEXT NOT NULL DEFAULT 'pendiente'
+        CHECK (estado IN (
+            'pendiente',
+            'asistencia',
+            'retardo',
+            'falta'
+        )),
+
+    FOREIGN KEY (id_sesion)
+        REFERENCES sesiones(id_sesion),
+
+    FOREIGN KEY (id_inscripcion)
+        REFERENCES inscripciones(id_inscripcion),
+
+    FOREIGN KEY (id_dispositivo)
+        REFERENCES dispositivos(id_dispositivo),
+
+    UNIQUE (id_sesion, id_inscripcion)
+);
+
 CREATE UNIQUE INDEX idx_dispositivos_uuid ON dispositivos(uuid);
 """
-
 def init_db():
+
+    # Si la base de datos no existe en el directorio, se crea vacía con el esquema
+    if not DB_NAME.exists():
+        with conectar() as conn:
+            conn.executescript(ESQUEMA)
 
     tablas_requeridas = { 
         "alumnos", "clases", "inscripciones", "sesiones", "dispositivos", "registros"
@@ -502,14 +593,6 @@ def obtener_inscripcion_activa(id_alumno, id_clase):
 
         return dict(fila) if fila else None
 
-
-def obtener_clases_activas():
-    """Obtiene las materias disponibles para iniciar clase."""
-    with conectar() as conn:
-        filas = conn.execute("""
-            SELECT id_clase, nombre, descripcion FROM clases WHERE activo = 1 Order BY nombre
-        """).fetchall()
-        return [dict(f) for f in filas]
 
 def iniciar_sesion_tiempo_real(id_clase, hora_cierre=None):
     """

@@ -373,7 +373,7 @@ def cambiar_estado_inscripcion_api(id_inscripcion):
 
 @app.route('/api/clases/activas', methods=['GET'])
 def api_obtener_clases():
-    clases = database.obtener_clases_activas()
+    clases = database.obtener_clases(solo_activas=True)
     return jsonify(clases), 200
 
 #Los cambios  son para crear clases en el dashboar e iniciar sesión 
