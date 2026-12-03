@@ -6,4 +6,7 @@ __pycache__/
 venv/
 .venv/
 
-
+# Base de datos
+*.db
+*.sqlite3
+registros.db
